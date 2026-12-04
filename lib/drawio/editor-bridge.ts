@@ -33,6 +33,26 @@ export function setAppShortcutHandler(
     appShortcutHandler = handler
 }
 
+// The user pressed a key or the pointer inside draw.io since the app last
+// changed the canvas itself: a change of the diagram that follows is theirs
+let canvasInput = false
+const noteCanvasInput = () => {
+    canvasInput = true
+}
+
+/** The app changes the canvas itself now */
+export function forgetCanvasInput() {
+    canvasInput = false
+}
+
+/** Whether the user worked inside draw.io since the last call, or since
+ * the app last changed the canvas */
+export function takeCanvasInput(): boolean {
+    const had = canvasInput
+    canvasInput = false
+    return had
+}
+
 function warnOnce(key: string, message: string) {
     if (warned.has(key)) return
     warned.add(key)
@@ -51,6 +71,7 @@ export function attachEditor(editorUi: EditorUi, frameWindow: FrameWindow) {
     quietUnload()
     confirmDeleteAll()
     nameEmbedFiles()
+    savePdfsOnDesktop()
     useCanvasStore.getState().set({ hasEditor: true })
     syncAll()
 }
@@ -136,6 +157,50 @@ function nameEmbedFiles() {
     proto.getTitle = wrapped
 }
 
+// Desktop app: draw.io makes a PDF by printing its preview window, which
+// Electron sends to the system print dialog (fixed paper sizes, so the crop
+// size is lost and wide diagrams are turned). Export in the PDF dialog saves
+// the preview with Electron's printToPDF instead; File > Print still prints.
+function savePdfsOnDesktop() {
+    const save = window.electronAPI?.savePreviewAsPdf
+    const dialog = win?.PrintDialog
+    const printPreview = dialog?.printPreview
+    if (!save || typeof printPreview !== "function" || printPreview.naiWrapped)
+        return
+    // Both dialogs end in printPreview: which one is open
+    let forPdf = false
+    for (const [name, pdf] of [
+        ["exportPdf", true],
+        ["print", false],
+    ] as const) {
+        const action = ui?.actions?.get?.(name)
+        const funct = action?.funct
+        if (typeof funct !== "function") continue
+        action.funct = function (this: unknown, ...args: unknown[]) {
+            forPdf = pdf
+            return funct.apply(this, args)
+        }
+    }
+    const wrapped = (preview: any) => {
+        const wnd = preview?.wnd
+        if (!forPdf || !wnd) return printPreview(preview)
+        const title = ui?.getCurrentFile?.()?.getTitle?.() || "diagram"
+        const run = () =>
+            save(`${title}.pdf`).catch((error) => {
+                console.warn(`[drawio] PDF export failed: ${error}`)
+                printPreview(preview)
+            })
+        // As draw.io waits before printing: images and fonts in the preview
+        if (typeof dialog.waitForResources === "function") {
+            dialog.waitForResources(wnd, run, dialog.printTimeout)
+        } else {
+            run()
+        }
+    }
+    wrapped.naiWrapped = true
+    dialog.printPreview = wrapped
+}
+
 // draw.io's simple UI opens or closes its format panel and shape library
 // when its window crosses a width; the user opens them from its toolbar, so
 // a resize (the chat panel sliding, a narrow window) must leave them alone.
@@ -198,8 +263,19 @@ export function detachEditor() {
         hasEditor: false,
         selection: [],
         selectionRect: null,
+        isFormatOpen: false,
         isDrawioPopupOpen: false,
     })
+}
+
+/** Opens draw.io's format panel, where the selection's colors are set */
+export function openFormatPanel() {
+    try {
+        if (!isFormatPanelOpen()) ui?.actions?.get?.("format")?.funct()
+    } catch {
+        // ignore
+    }
+    syncAll()
 }
 
 function graph() {
@@ -420,12 +496,31 @@ export function canReplaceDiagram(xml: string): boolean {
     )
 }
 
+// The preview streams onto a page that was empty, or whose whole diagram
+// was in view: the growing drawing is kept in view, until the user moves
+// the view themselves. A user who looks at a part of the diagram keeps
+// that view.
+let followPreview = false
+
+// The preview fitted the view: the diagram a revert brings back is fitted
+// too (at the preview's zoom and place it would be small, or out of view)
+let previewFitted = false
+
 /** Show a streaming preview without touching the undo history */
 export function previewDiagram(xml: string) {
-    if (previewBase === null) previewBase = currentFileXml() ?? ""
+    if (previewBase === null) {
+        previewBase = currentFileXml() ?? ""
+        followPreview = isEmptyModel() || shapesInView()
+        previewFitted = false
+    }
     const wasEmpty = isEmptyModel()
     withoutUndo(() => replace(xml))
-    if (wasEmpty) fitDiagram()
+    // The first shapes on an empty page come to the middle; the drawing is
+    // fitted again each time it grows past the edge of the window
+    if (wasEmpty || (followPreview && !shapesInView())) {
+        fitDiagram()
+        previewFitted = true
+    }
 }
 
 /**
@@ -467,12 +562,17 @@ function changePageId(page: any, id: string) {
 /**
  * Apply the final AI result (or a restored version) as a single undo step,
  * page name and id included: the page gets the document's id, as a full
- * load would give it (links to the page use it). The view is fitted only
- * when the canvas was empty, so a restore keeps the user's zoom.
+ * load would give it (links to the page use it). The view is fitted when
+ * the canvas was empty, and when the whole diagram was in view and the
+ * result reaches out of the window; a user who looks at a part of the
+ * diagram keeps their view and zoom.
  */
 export function commitDiagram(xml: string) {
     const wasEmpty =
         isEmptyModel() || (previewBase !== null && !hasShapes(previewBase))
+    // As the preview before it; a change without one, as a preview would
+    const follow =
+        previewBase !== null ? followPreview : !wasEmpty && shapesInView()
     const base = previewBase ? pageModelOf(previewBase) : null
     previewBase = null
     // Undo goes back to the diagram before streaming started. draw.io's
@@ -505,13 +605,27 @@ export function commitDiagram(xml: string) {
     } finally {
         model?.endUpdate()
     }
-    if (wasEmpty) fitDiagram()
+    // A result without shapes has nothing to fit (the preview of a change
+    // that deletes everything empties the canvas before it is applied)
+    if (!isEmptyModel() && (wasEmpty || (follow && !shapesInView()))) {
+        fitDiagram()
+    }
 }
 
 /** Throw away the preview and go back to the given diagram */
 export function revertPreview(targetXml: string) {
+    const followed = previewBase !== null && followPreview
     previewBase = null
     withoutUndo(() => replace(targetXml))
+    // An empty page again (the drawing was stopped or failed): back to
+    // 100% in the middle, where the preview's fits took the view from
+    if (isEmptyModel()) {
+        graph()?.zoomTo(1)
+        centerEmptyPage()
+    } else if (followed && previewFitted) {
+        // The preview's fits zoomed or scrolled the view for its drawing
+        fitDiagram()
+    }
 }
 
 /** Forget the preview base (new user turn) without changing the canvas */
@@ -543,6 +657,7 @@ function zoomChanged() {
     if (fitting) return
     lastAutoFitAt = 0
     lastOpenedAt = 0
+    followPreview = false
 }
 
 /** Fit again if the last automatic fit just happened (layout still moving) */
@@ -585,16 +700,24 @@ function placeOpenedDiagram() {
     } finally {
         fitting = false
     }
+    if (!shapesInView()) fitDiagram()
+}
+
+/** Every shape is inside the visible part of the canvas */
+function shapesInView(): boolean {
+    // (an empty page's bounds are a point at its corner, in view or not)
+    if (isEmptyModel()) return true
+    const g = graph()
     const b = g.getGraphBounds()
     const c = g.container
     const left = b.x - c.scrollLeft
     const top = b.y - c.scrollTop
-    const inView =
+    return (
         left >= 0 &&
         top >= 0 &&
         left + b.width <= c.clientWidth &&
         top + b.height <= c.clientHeight
-    if (!inView) fitDiagram()
+    )
 }
 
 /** Fit the shapes (not the whole page) into the canvas, at most at 100% */
@@ -876,6 +999,38 @@ export function readSelectionDetails(): SelectionAnswer | null {
     }
 }
 
+/**
+ * Selects the cells with these ids that the page on the canvas has: what
+ * the user had selected before a write replaced the page's cells
+ */
+export function selectCells(ids: string[]) {
+    const g = graph()
+    if (!g) return
+    const cells = ids.map((id) => g.model.getCell(id)).filter(Boolean)
+    if (cells.length > 0) g.setSelectionCells(cells)
+}
+
+/**
+ * The user is in the middle of something a new document would end: typing
+ * a label, or holding the mouse button down on the canvas (a drag, a
+ * rubber band)
+ */
+export function isMidGesture(): boolean {
+    const g = graph()
+    return !!g && (g.isEditing() || !!g.isMouseDown)
+}
+
+/**
+ * Takes the label being typed as it is, as a click beside it does; false
+ * when none is being typed
+ */
+export function finishTyping(): boolean {
+    const g = graph()
+    if (!g?.isEditing()) return false
+    g.stopEditing(false)
+    return true
+}
+
 function readSelectionRect() {
     const g = graph()
     if (!g || g.isSelectionEmpty()) return null
@@ -903,13 +1058,27 @@ function syncSelectionRect() {
 function syncAll() {
     if (!ui) return
     const g = graph()
+    // Every change to the diagram comes here (each frame of a streaming
+    // preview too), mostly with the selection as it was: the store keeps
+    // its array then, so the chat does not render again for it
+    const before = useCanvasStore.getState().selection
+    const now = readSelection()
+    const same =
+        now.length === before.length &&
+        now.every(
+            (cell, i) =>
+                cell.id === before[i].id &&
+                cell.label === before[i].label &&
+                cell.isEdge === before[i].isEdge,
+        )
     useCanvasStore.getState().set({
         currentPageId: ui.currentPage?.getId
             ? String(ui.currentPage.getId())
             : null,
-        selection: readSelection(),
+        selection: same ? before : now,
         selectionRect: readSelectionRect(),
         isFreehand: !!g?.freehand?.isDrawing?.(),
+        isFormatOpen: isFormatPanelOpen(),
     })
 }
 
@@ -951,6 +1120,8 @@ function installListeners(): () => void {
     listen(g.model, mxEvent.CHANGE, syncAll)
     // Drawing started or stopped: the "ask AI" button hides meanwhile
     listen(g, "freehandStateChanged", syncAll)
+    // The format panel opened or closed (its toolbar button, Ctrl+Shift+P)
+    listen(ui, "formatWidthChanged", syncAll)
     listen(g.view, mxEvent.SCALE, onScale)
     listen(g.view, mxEvent.TRANSLATE, syncSelectionRect)
     listen(g.view, mxEvent.SCALE_AND_TRANSLATE, onScale)
@@ -991,9 +1162,13 @@ function installListeners(): () => void {
     }
     const frameDocument = win.document as Document | undefined
     frameDocument?.addEventListener("keydown", onKeyDown, true)
-    cleanups.push(() =>
-        frameDocument?.removeEventListener("keydown", onKeyDown, true),
-    )
+    frameDocument?.addEventListener("keydown", noteCanvasInput, true)
+    frameDocument?.addEventListener("pointerdown", noteCanvasInput, true)
+    cleanups.push(() => {
+        frameDocument?.removeEventListener("keydown", onKeyDown, true)
+        frameDocument?.removeEventListener("keydown", noteCanvasInput, true)
+        frameDocument?.removeEventListener("pointerdown", noteCanvasInput, true)
+    })
 
     // draw.io adds its menus and dialogs to its body, and the shape picker
     // (from the arrows next to a selection) to the canvas, and removes them
@@ -1017,9 +1192,21 @@ function installListeners(): () => void {
     const container = g.container as HTMLElement | undefined
     container?.addEventListener("scroll", syncSelectionRect, { passive: true })
     container?.addEventListener("pointerdown", clearHighlights, true)
+    // A press or the wheel on the canvas: the user looks around, so a
+    // streaming preview stops moving the view
+    const stopFollowing = () => {
+        followPreview = false
+    }
+    container?.addEventListener("pointerdown", stopFollowing, true)
+    container?.addEventListener("wheel", stopFollowing, {
+        capture: true,
+        passive: true,
+    })
     cleanups.push(() => {
         container?.removeEventListener("scroll", syncSelectionRect)
         container?.removeEventListener("pointerdown", clearHighlights, true)
+        container?.removeEventListener("pointerdown", stopFollowing, true)
+        container?.removeEventListener("wheel", stopFollowing, true)
     })
 
     return () => {

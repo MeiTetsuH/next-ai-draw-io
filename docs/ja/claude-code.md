@@ -1,6 +1,6 @@
-# Claude Code から使う
+# Claude Code で draw.io の図を描く（MCP）
 
-MCP サーバーを使うと、Claude Code がプロジェクトのファイルをもとに draw.io の図を描けます。図はブラウザのライブキャンバスに表示されます。これは Web アプリと同じキャンバスで、手で編集でき、Claude は次に図を変更する前に手での編集を読み取ります。
+コマンド 1 つで draw.io の MCP サーバーを Claude Code に追加できます。Claude はブラウザのライブキャンバスに図を描きます。手で編集すると、Claude はその編集を読み取ります。
 
 ## インストール
 
@@ -73,6 +73,7 @@ claude mcp add --scope user drawio -e DRAWIO_LANG=ja -- npx @next-ai-drawio/mcp-
 | `DRAWIO_LANG` | 未設定 | エディタとプレビューの言語を固定します：`en`、`zh`、`zh-tw`、`ja`、`de` など |
 | `DRAWIO_DARK` | `auto` | `1` はダーク、`0` はライトで起動し、`auto` はシステムに合わせます |
 | `BROWSER` | 未設定 | `none` にすると、プレビューを自動では開きません |
+| `DRAWIO_ALLOW_EMBED` | 未設定 | `true` にすると、このマシン（`localhost`、`127.0.0.1`）のページがプレビューを埋め込めます。DeepSeek Harness のサイドバーのブラウザーなどです |
 
 すべての変数と、セルフホストした draw.io を使う方法は、[MCP サーバーの README](../../packages/mcp-server/README.md#configuration) にあります。
 

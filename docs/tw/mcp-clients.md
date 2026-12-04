@@ -1,6 +1,6 @@
 # 其他 MCP 用戶端
 
-MCP 伺服器適用於任何能透過 stdio 執行本機 MCP 伺服器的用戶端：Codex CLI、VS Code、Cursor、Claude Desktop、Cline 等。需要 Node.js 18 或更新版本。Claude Code 的用法見[在 Claude Code 裡使用](./claude-code.md)。
+MCP 伺服器適用於任何能透過 stdio 執行本機 MCP 伺服器的用戶端：Codex CLI、VS Code、DeepSeek Harness、Cursor、Claude Desktop、Cline 等。需要 Node.js 18 或更新版本。Claude Code 的用法見[在 Claude Code 裡畫 draw.io 圖表](./claude-code.md)。
 
 ## 讓代理來安裝
 
@@ -43,6 +43,18 @@ default_tools_approval_mode = "approve"
 }
 ```
 
+## DeepSeek Harness
+
+把外掛安裝到啟動 DSH 時使用的 profile 裡（profile 是 DSH 的一套設定，`dsh web` 用的是 `web`）：
+
+```bash
+dsh plugin --profile web add @next-ai-drawio/dsh
+```
+
+外掛會用 `npx` 啟動這個 MCP 伺服器。AI 會在回覆裡給出預覽連結，點開後預覽顯示在 DSH 的右側欄裡。DSH 網頁版預設關閉側欄瀏覽器，外掛會把它開啟。
+
+預覽開啟之後，AI 才能截圖檢查自己畫的圖，而且只有支援圖片輸入的模型才能看到截圖；使用純文字模型時，DSH 會用一句文字說明代替圖片。
+
 ## Cursor、Claude Desktop、Cline 等
 
 大多數用戶端使用同樣的格式，寫在 `~/.cursor/mcp.json`、`claude_desktop_config.json`、`cline_mcp_settings.json` 或它們自己的 MCP 設定裡：
@@ -55,7 +67,7 @@ default_tools_approval_mode = "approve"
 }
 ```
 
-設定寫在伺服器的 `env` 裡，例如 `"env": { "DRAWIO_LANG": "ja" }`。所有變數列在[在 Claude Code 裡使用](./claude-code.md)頁面中。
+設定寫在伺服器的 `env` 裡，例如 `"env": { "DRAWIO_LANG": "ja" }`。所有變數列在[在 Claude Code 裡畫 draw.io 圖表](./claude-code.md#設定)頁面中。
 
 ## 安裝之後
 

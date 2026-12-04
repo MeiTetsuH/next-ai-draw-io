@@ -12,7 +12,7 @@ On the start screen, the examples show what the editor can do. Pick one and pres
 
 To start from something you already have:
 
-- **Pictures**: attach a screenshot, a photo of a whiteboard or a diagram from another tool, and ask the AI to redraw it. PNG, JPEG, GIF and WebP images up to 2 MB each.
+- **Pictures**: attach a screenshot, a photo of a whiteboard or a diagram from another tool, and ask the AI to redraw it. PNG, JPEG, GIF and WebP images; a picture over 2 MB is scaled down first.
 - **Documents**: attach a PDF or a text file (Markdown, JSON, CSV, YAML, code and more), and ask for a diagram of what it describes. Their text is read, up to 150,000 characters per file.
 - **Web pages**: choose Add, then Extract from URL, and paste the address of a page.
 - **draw.io files**: attach a `.drawio` or `.drawio.svg` file to open it on the canvas.
@@ -23,7 +23,7 @@ Up to 5 files go with one message.
 
 Ask for a change in the chat, for example "make the database a cluster of three nodes". The AI changes the diagram it sees, including what you changed by hand.
 
-To change only part of the diagram, select those shapes on the canvas first. An "Ask AI to change this" button appears next to them; click it, or just type in the chat. The selection goes with your message, so "make these blue" changes only the selected shapes.
+To change only part of the diagram, select those shapes on the canvas first. The chat input shows them as selected, so just type; with the chat panel hidden, a sparkle button next to them opens it. The selection goes with your message, so "make these blue" changes only the selected shapes.
 
 While an answer is coming, Stop ends it. Under an answer you can regenerate it, and a message you sent can be edited and sent again. Pointing at an answer also shows its input and output tokens and how long it took; point at those numbers for the details, such as tokens read from the prompt cache.
 
@@ -31,7 +31,7 @@ While an answer is coming, Stop ends it. Under an answer you can regenerate it, 
 
 ## Edit by hand
 
-The canvas is the draw.io editor, so everything in draw.io works here: drag shapes, connect them, edit labels with a double click, and change colors, fonts and lines in the Format panel at the top right. Ctrl+Z and Ctrl+Y undo and redo your edits.
+The canvas is the draw.io editor, so everything in draw.io works here: drag shapes, connect them, edit labels with a double click, and change colors, fonts and lines in the Format panel. To open it, select shapes and click the brush button next to them, or click the Format button at the top right. Ctrl+Z and Ctrl+Y undo and redo your edits.
 
 Each change the AI makes is outlined for a few seconds, so you can see what it did. See [Versions and undo](./versions.md) for going back.
 
@@ -39,7 +39,7 @@ Each change the AI makes is outlined for a few seconds, so you can see what it d
 
 ## Your diagrams
 
-Diagrams are saved in this browser as you work. The Diagrams list holds each diagram with its conversation: search, rename or delete them there, and choose New diagram to start another one. A diagram stays in the browser and on the device where you made it, so export it to keep a copy or to move it.
+Diagrams are saved in this browser as you work. The Diagrams list holds each diagram with its conversation: search, rename or delete them there, and choose New diagram to start another one. The list holds up to 50 diagrams: when one more is saved, the one changed longest ago is deleted. A diagram stays in the browser and on the device where you made it, so export it to keep a copy or to move it.
 
 ## Export
 
@@ -52,7 +52,7 @@ Export saves the diagram in one of four formats:
 | SVG image | A picture that scales without blur |
 | Editable SVG | A picture that still opens in draw.io |
 
-A PNG can have a transparent background.
+PNG and both SVG formats can have a transparent background.
 
 ## Saved prompts
 
